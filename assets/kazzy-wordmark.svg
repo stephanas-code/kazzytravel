@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 100" role="img" aria-labelledby="title">
+  <title id="title">Kazzy Travels &amp; Tours</title>
+  <g aria-hidden="true">
+    <path d="M7 12h11v77H7z" fill="#0e4e32"/>
+    <path d="M15 8h25v84H15z" fill="#a8ca43"/>
+    <path d="m38 47 39-40h27L65 50l43 8v20L59 68 39 94H16l25-39z" fill="#0e4e32"/>
+    <path d="m43 48 35-35h9L57 49z" fill="#d9e9a0"/>
+    <path d="M45 53c16-8 21-29 37-42-5 14-1 26-16 41l40 7v8l-48-7-18 22h-9z" fill="#f5f4df"/>
+    <path d="m48 59 39 7v5l-42-6z" fill="#a8ca43"/>
+    <circle cx="52" cy="47" r="2" fill="#0e4e32"/><circle cx="59" cy="39" r="1.7" fill="#0e4e32"/><circle cx="66" cy="31" r="1.5" fill="#0e4e32"/>
+  </g>
+  <text x="113" y="62" fill="#83a83d" font-family="Georgia, 'Times New Roman', serif" font-size="59" letter-spacing="-3.5">kazzy</text>
+  <text x="117" y="83" fill="#345e37" font-family="Arial, sans-serif" font-size="8" font-weight="700" letter-spacing="2.6">TRAVELS &amp; TOURS</text>
+</svg>
