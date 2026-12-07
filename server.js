@@ -85,7 +85,7 @@ function validSignature(value) {
   return /^data:image\/(png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
 }
 function publicAgreement(a) {
-  return { id:a.id, reference:a.reference, clientName:a.clientName, opportunityTitle:a.opportunityTitle, country:a.country, opportunityType:a.opportunityType, agreedDetails:a.agreedDetails, fee:a.fee, visaClause, clientSignedAt:a.clientSignedAt, agentSignedAt:a.agentSignedAt, clientSignature:a.clientSignature, agentSignature:a.agentSignature, status:a.status, createdAt:a.createdAt };
+  return { id:a.id, reference:a.reference, clientName:a.clientName, opportunityTitle:a.opportunityTitle, country:a.country, opportunityType:a.opportunityType, agreedDetails:a.agreedDetails, fee:a.fee, visaClause, agentName:a.agentName || 'Kazzy Travels & Tours', clientSignedAt:a.clientSignedAt, agentSignedAt:a.agentSignedAt, clientSignature:a.clientSignature, agentSignature:a.agentSignature, status:a.clientSignedAt && a.agentSignedAt ? 'signed' : a.status, createdAt:a.createdAt };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -162,6 +162,13 @@ const server = http.createServer(async (req, res) => {
           await writeDb(db); return json(res, 200, item);
         }
         if (req.method === 'GET' && pathname === '/api/admin/agreements') return json(res, 200, db.agreements.map(a => ({ ...publicAgreement(a), token:a.token, clientEmail:a.clientEmail, clientPhone:a.clientPhone })));
+        if (req.method === 'GET' && pathname === '/api/admin/profile') return json(res, 200, db.agentProfile || { name:'Kazzy Travels & Tours', signature:null });
+        if (req.method === 'POST' && pathname === '/api/admin/profile') {
+          const input = await body(req); const name = clean(input.name).slice(0,180); const signature = input.signature || null;
+          if (!name) return json(res,400,{error:'Enter the agent name to show on agreements.'});
+          if (signature && !validSignature(signature)) return json(res,400,{error:'The saved signature image is not valid.'});
+          db.agentProfile = { name, signature }; await writeDb(db); return json(res,200,{ name, signature });
+        }
         if (req.method === 'POST' && pathname === '/api/admin/agreements') {
           const input = await body(req); const opportunity = db.opportunities.find(o => o.id === input.opportunityId);
           if (!opportunity) return json(res, 400, { error:'Select an existing opportunity for this agreement.' });
@@ -172,15 +179,22 @@ const server = http.createServer(async (req, res) => {
             id:crypto.randomUUID(), token:crypto.randomBytes(32).toString('hex'), reference:`KAZ-${new Date().getFullYear()}-${String(n).padStart(4,'0')}`,
             clientName, clientEmail, clientPhone, opportunityId:opportunity.id, opportunityTitle:opportunity.title, country:opportunity.country, opportunityType:opportunity.type,
             agreedDetails:clean(input.agreedDetails), fee:clean(input.fee), visaClause,
-            clientSignature:null, agentSignature:null, clientSignedAt:null, agentSignedAt:null, status:'awaiting-signatures', createdAt:new Date().toISOString()
+            clientSignature:null, agentSignature:db.agentProfile?.signature || null, agentName:db.agentProfile?.name || 'Kazzy Travels & Tours', clientSignedAt:null, agentSignedAt:new Date().toISOString(), status:'awaiting-client-signature', createdAt:new Date().toISOString()
           };
           db.agreements.unshift(agreement); await writeDb(db); return json(res, 201, { ...publicAgreement(agreement), token:agreement.token });
+        }
+        const deleteAgreement = pathname.match(/^\/api\/admin\/agreements\/([\w-]+)$/);
+        if (req.method === 'DELETE' && deleteAgreement) {
+          const exists = db.agreements.some(a => a.id === deleteAgreement[1]);
+          if (!exists) return json(res, 404, { error:'Agreement not found.' });
+          db.agreements = db.agreements.filter(a => a.id !== deleteAgreement[1]);
+          await writeDb(db); return json(res, 200, { ok:true });
         }
         const signAdmin = pathname.match(/^\/api\/admin\/agreements\/([\w-]+)\/sign$/);
         if (req.method === 'POST' && signAdmin) {
           const item = db.agreements.find(a => a.id === signAdmin[1]); if (!item) return json(res,404,{error:'Agreement not found.'});
           const input = await body(req); if (!validSignature(input.signature)) return json(res,400,{error:'Please add a clear signature before signing.'});
-          if (!item.agentSignature) { item.agentSignature=input.signature; item.agentSignedAt=new Date().toISOString(); }
+          if (!item.agentSignature) { item.agentSignature=input.signature; item.agentName=db.agentProfile?.name || item.agentName || 'Kazzy Travels & Tours'; item.agentSignedAt=new Date().toISOString(); }
           item.status=item.clientSignature?'signed':'awaiting-client-signature'; await writeDb(db); return json(res,200,publicAgreement(item));
         }
         return json(res, 404, { error:'Admin resource not found.' });
@@ -194,7 +208,7 @@ const server = http.createServer(async (req, res) => {
         const item=db.agreements.find(a=>a.token===publicSign[1]); if(!item) return json(res,404,{error:'This agreement link is invalid or expired.'});
         if(item.clientSignature) return json(res,409,{error:'The client signature has already been recorded.'});
         const input=await body(req); if(!validSignature(input.signature)) return json(res,400,{error:'Please add your signature before submitting.'});
-        item.clientSignature=input.signature;item.clientSignedAt=new Date().toISOString();item.status=item.agentSignature?'signed':'awaiting-agent-signature';await writeDb(db);return json(res,200,{ok:true,status:item.status});
+        item.clientSignature=input.signature;item.clientSignedAt=new Date().toISOString();item.status=item.agentSignedAt?'signed':'awaiting-agent-signature';await writeDb(db);return json(res,200,{ok:true,status:item.status});
       }
       return json(res, 404, { error:'API route not found.' });
     }
@@ -208,6 +222,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'HEAD') return res.end();
     res.end(content);
   } catch (error) {
+    if (error.code === 'ENOENT') { res.writeHead(404); return res.end('Not found'); }
     json(res, error.status || 500, { error:error.status ? error.message : 'Something went wrong. Please try again.' });
   }
 });

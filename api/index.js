@@ -99,7 +99,7 @@ function safeOpportunity(input, existing = {}) {
 }
 function validSignature(value) { return typeof value === 'string' && value.length <= 180_000 && /^data:image\/(png|webp);base64,[A-Za-z0-9+/=]+$/.test(value); }
 function publicAgreement(a) {
-  return { id:a.id, reference:a.reference, clientName:a.clientName, opportunityTitle:a.opportunityTitle, country:a.country, opportunityType:a.opportunityType, agreedDetails:a.agreedDetails, fee:a.fee, visaClause:VISA_CLAUSE, clientSignedAt:a.clientSignedAt, agentSignedAt:a.agentSignedAt, clientSignature:a.clientSignature, agentSignature:a.agentSignature, status:a.status, createdAt:a.createdAt };
+  return { id:a.id, reference:a.reference, clientName:a.clientName, opportunityTitle:a.opportunityTitle, country:a.country, opportunityType:a.opportunityType, agreedDetails:a.agreedDetails, fee:a.fee, visaClause:VISA_CLAUSE, agentName:a.agentName || 'Kazzy Travels & Tours', clientSignedAt:a.clientSignedAt, agentSignedAt:a.agentSignedAt, clientSignature:a.clientSignature, agentSignature:a.agentSignature, status:a.clientSignedAt && a.agentSignedAt ? 'signed' : a.status, createdAt:a.createdAt };
 }
 
 module.exports = async function handler(req, res) {
@@ -163,20 +163,29 @@ module.exports = async function handler(req, res) {
       const partnerMatch=route.match(/^\/admin\/partners\/([\w-]+)$/);
       if(req.method==='POST'&&partnerMatch){const item=db.partners.find(p=>p.id===partnerMatch[1]);if(!item)return send(res,404,{error:'Application not found.'});if(['new','reviewing','approved','declined'].includes(input.status))item.status=input.status;await writeDb(db);return send(res,200,item);}
       if(req.method==='GET'&&route==='/admin/agreements')return send(res,200,db.agreements.map(a=>({...publicAgreement(a),token:a.token,clientEmail:a.clientEmail,clientPhone:a.clientPhone})));
+      if(req.method==='GET'&&route==='/admin/profile')return send(res,200,db.agentProfile||{name:'Kazzy Travels & Tours',signature:null});
+      if(req.method==='POST'&&route==='/admin/profile'){
+        const name=clean(input.name).slice(0,180),signature=input.signature||null;
+        if(!name)return send(res,400,{error:'Enter the agent name to show on agreements.'});
+        if(signature&&!validSignature(signature))return send(res,400,{error:'The saved signature image is not valid.'});
+        db.agentProfile={name,signature};await writeDb(db);return send(res,200,{name,signature});
+      }
       if(req.method==='POST'&&route==='/admin/agreements'){
         const opportunity=db.opportunities.find(o=>o.id===input.opportunityId);if(!opportunity)return send(res,400,{error:'Select an existing opportunity for this agreement.'});
         const clientName=clean(input.clientName),clientEmail=clean(input.clientEmail).toLowerCase(),clientPhone=clean(input.clientPhone);
         if(!clientName||(!clientEmail&&!clientPhone)||(clientEmail&&!emailOk(clientEmail)))return send(res,400,{error:'Add the client name and at least one valid contact method.'});
-        const n=db.agreements.length+1;const agreement={id:crypto.randomUUID(),token:crypto.randomBytes(32).toString('hex'),reference:`KAZ-${new Date().getFullYear()}-${String(n).padStart(4,'0')}`,clientName,clientEmail,clientPhone,opportunityId:opportunity.id,opportunityTitle:opportunity.title,country:opportunity.country,opportunityType:opportunity.type,agreedDetails:clean(input.agreedDetails),fee:clean(input.fee),visaClause:VISA_CLAUSE,clientSignature:null,agentSignature:null,clientSignedAt:null,agentSignedAt:null,status:'awaiting-signatures',createdAt:new Date().toISOString()};
+        const n=db.agreements.length+1;const agreement={id:crypto.randomUUID(),token:crypto.randomBytes(32).toString('hex'),reference:`KAZ-${new Date().getFullYear()}-${String(n).padStart(4,'0')}`,clientName,clientEmail,clientPhone,opportunityId:opportunity.id,opportunityTitle:opportunity.title,country:opportunity.country,opportunityType:opportunity.type,agreedDetails:clean(input.agreedDetails),fee:clean(input.fee),visaClause:VISA_CLAUSE,clientSignature:null,agentSignature:db.agentProfile?.signature||null,agentName:db.agentProfile?.name||'Kazzy Travels & Tours',clientSignedAt:null,agentSignedAt:new Date().toISOString(),status:'awaiting-client-signature',createdAt:new Date().toISOString()};
         db.agreements.unshift(agreement);await writeDb(db);return send(res,201,{...publicAgreement(agreement),token:agreement.token});
       }
+      const deleteAgreement=route.match(/^\/admin\/agreements\/([\w-]+)$/);
+      if(req.method==='DELETE'&&deleteAgreement){if(!db.agreements.some(a=>a.id===deleteAgreement[1]))return send(res,404,{error:'Agreement not found.'});db.agreements=db.agreements.filter(a=>a.id!==deleteAgreement[1]);await writeDb(db);return send(res,200,{ok:true});}
       const signMatch=route.match(/^\/admin\/agreements\/([\w-]+)\/sign$/);
-      if(req.method==='POST'&&signMatch){const item=db.agreements.find(a=>a.id===signMatch[1]);if(!item)return send(res,404,{error:'Agreement not found.'});if(!validSignature(input.signature))return send(res,400,{error:'Please add a clear signature before signing.'});if(!item.agentSignature){item.agentSignature=input.signature;item.agentSignedAt=new Date().toISOString()}item.status=item.clientSignature?'signed':'awaiting-client-signature';await writeDb(db);return send(res,200,publicAgreement(item));}
+      if(req.method==='POST'&&signMatch){const item=db.agreements.find(a=>a.id===signMatch[1]);if(!item)return send(res,404,{error:'Agreement not found.'});if(!validSignature(input.signature))return send(res,400,{error:'Please add a clear signature before signing.'});if(!item.agentSignature){item.agentSignature=input.signature;item.agentName=db.agentProfile?.name||item.agentName||'Kazzy Travels & Tours';item.agentSignedAt=new Date().toISOString()}item.status=item.clientSignature?'signed':'awaiting-client-signature';await writeDb(db);return send(res,200,publicAgreement(item));}
       return send(res,404,{error:'Admin resource not found.'});
     }
     const signMatch=route.match(/^\/sign\/([a-f0-9]{64})$/);
     if(req.method==='GET'&&signMatch){const item=db.agreements.find(a=>a.token===signMatch[1]);if(!item)return send(res,404,{error:'This agreement link is invalid or expired.'});return send(res,200,publicAgreement(item));}
-    if(req.method==='POST'&&signMatch){const item=db.agreements.find(a=>a.token===signMatch[1]);if(!item)return send(res,404,{error:'This agreement link is invalid or expired.'});if(item.clientSignature)return send(res,409,{error:'The client signature has already been recorded.'});if(!validSignature(input.signature))return send(res,400,{error:'Please add your signature before submitting.'});item.clientSignature=input.signature;item.clientSignedAt=new Date().toISOString();item.status=item.agentSignature?'signed':'awaiting-agent-signature';await writeDb(db);return send(res,200,{ok:true,status:item.status});}
+    if(req.method==='POST'&&signMatch){const item=db.agreements.find(a=>a.token===signMatch[1]);if(!item)return send(res,404,{error:'This agreement link is invalid or expired.'});if(item.clientSignature)return send(res,409,{error:'The client signature has already been recorded.'});if(!validSignature(input.signature))return send(res,400,{error:'Please add your signature before submitting.'});item.clientSignature=input.signature;item.clientSignedAt=new Date().toISOString();item.status=item.agentSignedAt?'signed':'awaiting-agent-signature';await writeDb(db);return send(res,200,{ok:true,status:item.status});}
     return send(res,404,{error:'API route not found.'});
   } catch(error) {
     send(res,error.status||500,{error:error.status?error.message:'Something went wrong. Please try again.'});

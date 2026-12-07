@@ -32,7 +32,7 @@ Opportunities, partner applications, admin credentials and signed agreements per
 
 - Add opportunities as drafts, then publish them when the details are confirmed. Only published listings appear publicly.
 - Review partner applications and update their review status.
-- Create an agreement from the opportunity the client selected. Copy the private signing link for the client. The client can review the agreement and draw a signature; the admin can add Kazzy's signature in the admin area. Open the agreement and use **Print / save as PDF** for a paper or PDF copy.
+- In **Agent setup**, save the agent name and optionally draw a signature. Each new agreement automatically includes the saved signature; when no drawn signature is saved, the agent name appears as a script-style electronic signature. The client can review and sign using the private link. Open the agreement and use **Print / save as PDF** for a paper or PDF copy.
 - The agreement includes the visa decision clause shown in the admin form. Confirm any additional service and fee terms with the client before both parties sign.
 
 ## Hosting and data
